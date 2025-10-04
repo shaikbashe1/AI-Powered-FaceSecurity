@@ -1,0 +1,92 @@
+// 2. Updated Backend Server Code (Node.js with Express & WebSockets)
+const express = require('express');
+const bodyParser = require('body-parser');
+const http = require('http');
+const { Server } = require('socket.io'); 
+const faceRecognition = require('face-recognition'); // Placeholder for vector comparison
+const app = express();
+const server = http.createServer(app);
+const io = new Server(server, { cors: { origin: "*" } }); 
+
+app.use(bodyParser.json());
+
+// --- CORE CONFIGURATION & SECURITY ---
+const PORT = 3000;
+const VALID_DEVICE_KEYS = new Set(["SECURE_EDGE_DEVICE_A123", "SECURE_EDGE_DEVICE_B456"]);
+
+// SIMULATED BIOMETRIC DATABASE (Replace with vector database like Milvus/Faiss)
+const KNOWN_ENCODINGS = new Map();
+// In a real scenario, these vectors would be loaded from an ENCRYPTED store
+// For simulation, let's use a dummy vector for "Employee One" (256-dim fake)
+const employeeOneVector = Array(256).fill(0.5); 
+KNOWN_ENCODINGS.set("Employee One", employeeOneVector);
+KNOWN_ENCODINGS.set("Employee Two", Array(256).fill(0.6));
+
+let attendanceLog = [];
+
+// --- MIDDLEWARE: Device Key Authorization ---
+const authorizeDevice = (req, res, next) => {
+    const deviceKey = req.header('X-Device-Key');
+    if (!deviceKey || !VALID_DEVICE_KEYS.has(deviceKey)) {
+        return res.status(401).json({ message: "Unauthorized Device. Key missing or invalid." });
+    }
+    next();
+};
+
+// --- CORE ENDPOINT: Secure Verification and Logging ---
+app.post('/verify-and-attend', authorizeDevice, (req, res) => {
+    const { face_vector, timestamp } = req.body;
+
+    // STEP 1: Vector Search Simulation (1:N Matching)
+    let recognizedName = "Unknown/Suspicious";
+    let matchFound = false;
+    let minDistance = Infinity;
+    const recognitionThreshold = 0.55; // Lower distance is better match
+
+    // Simulate search by comparing vector to known templates
+    for (const [name, known_vector] of KNOWN_ENCODINGS.entries()) {
+        // In a real system, use faceRecognition.compare_faces or a robust vector lib
+        // Using simple distance for conceptual example
+        const distance = np.linalg.norm(np.array(face_vector) - np.array(known_vector));
+        
+        if (distance < recognitionThreshold && distance < minDistance) {
+            minDistance = distance;
+            recognizedName = name;
+            matchFound = true;
+        }
+    }
+
+    // STEP 2: Log and Alert
+    const record = { name: recognizedName, timestamp, matchFound, device: req.header('X-Device-Key') };
+    attendanceLog.push(record);
+    
+    // Send real-time update to all connected Dashboards via WebSockets
+    io.emit('new_event', record); 
+    
+    // STEP 3: Handle Response
+    if (matchFound) {
+        res.json({ message: 'Attendance marked', name: recognizedName, distance: minDistance });
+    } else {
+        // Send a critical alert if "Unknown/Suspicious" person is detected
+        io.emit('security_alert', { message: `CRITICAL: UNKNOWN PERSON DETECTED at Device ${record.device}`, record });
+        res.status(403).json({ message: 'Authentication Failed', name: recognizedName });
+    }
+});
+
+// --- API for Dashboard to fetch initial data ---
+app.get('/attendance-log', (req, res) => {
+    // Implement User/JWT authorization here for Admin Access
+    res.json(attendanceLog);
+});
+
+// WebSocket Connection Handler
+io.on('connection', (socket) => {
+    console.log('A dashboard client connected to WebSocket.');
+    socket.on('disconnect', () => {
+        console.log('A dashboard client disconnected.');
+    });
+});
+
+server.listen(PORT, () => {
+    console.log(`Backend Server running on port ${PORT}. WebSocket ready.`);
+});
