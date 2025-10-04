@@ -1,0 +1,77 @@
+# 1. AI/ML Edge Code (Python) - Secure Capture and Transmission
+import face_recognition
+import cv2
+import numpy as np
+import requests
+from datetime import datetime
+
+# --- CONFIGURATION (Replace with secure environment variables in production) ---
+BACKEND_URL = "http://localhost:3000"
+DEVICE_API_KEY = "SECURE_EDGE_DEVICE_A123" # Key for device-level authentication
+LIVENESS_THRESHOLD = 0.95 # Simulated confidence threshold (95%)
+
+# --- SIMULATED LIVENESS DETECTION FUNCTION ---
+def check_liveness(frame, face_location):
+    """
+    Simulates a Liveness Detection check.
+    In a real system, this would involve a dedicated CNN model 
+    or 3D hardware (e.g., checking for texture/depth variance).
+    For this example, we randomly succeed 90% of the time.
+    """
+    # In a real system: Process face_location ROI through a dedicated LivenessNet model
+    liveness_score = np.random.rand() 
+    return liveness_score > LIVENESS_THRESHOLD
+
+def process_frame(frame):
+    rgb_frame = frame[:, :, ::-1]
+    face_locations = face_recognition.face_locations(rgb_frame)
+    face_encodings = face_recognition.face_encodings(rgb_frame, face_locations)
+    
+    for (top, right, bottom, left), face_encoding in zip(face_locations, face_encodings):
+        # STEP 1: Perform Liveness Check
+        is_live = check_liveness(frame, (top, right, bottom, left))
+        
+        status = "UNKNOWN"
+        color = (0, 0, 255) # Red for UNKNOWN/UNAUTHORIZED
+        
+        if is_live:
+            # STEP 2: Securely transmit biometric vector to the Core Server
+            response = requests.post(
+                f"{BACKEND_URL}/verify-and-attend",
+                headers={"X-Device-Key": DEVICE_API_KEY},
+                json={
+                    "face_vector": face_encoding.tolist(),
+                    "timestamp": datetime.now().isoformat()
+                }
+            )
+            
+            # STEP 3: Receive and display verification result
+            if response.status_code == 200:
+                data = response.json()
+                status = data.get("name")
+                color = (0, 255, 0) # Green for AUTHORIZED
+            else:
+                status = f"SERVER ERR {response.status_code}"
+                
+        else:
+            status = "SPOOF DETECTED"
+            color = (255, 0, 0) # Blue for SPOOF
+
+        # Draw box and text
+        cv2.rectangle(frame, (left, top), (right, bottom), color, 2)
+        cv2.putText(frame, status, (left, top - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 2)
+        
+    return frame
+
+video_capture = cv2.VideoCapture(0)
+while True:
+    ret, frame = video_capture.read()
+    if not ret: break
+    
+    frame = process_frame(frame)
+    cv2.imshow("FaceSecurity AI - Edge Terminal", frame)
+    
+    if cv2.waitKey(1) & 0xFF == ord('q'): break
+
+video_capture.release()
+cv2.destroyAllWindows()
