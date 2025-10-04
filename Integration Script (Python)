@@ -1,0 +1,50 @@
+# 4. Integration Script (Python) - Re-purposed for Secure Testing/Enrollment
+import requests
+import json
+import numpy as np
+
+# --- CONFIGURATION (Must match the Edge/Backend) ---
+BACKEND_URL = "http://localhost:3000"
+DEVICE_API_KEY = "SECURE_EDGE_DEVICE_A123"
+
+# --- MOCK DATA ---
+# This is a DUMMY vector representing a recognized user.
+# In a real scenario, this would come from a successful face_recognition.face_encodings() call.
+def get_mock_face_vector(type="match"):
+    if type == "match":
+        # Simulates a match (close to the "Employee One" vector in the backend)
+        return (np.array(Array(256).fill(0.5)) + np.random.uniform(-0.01, 0.01, 256)).tolist()
+    else:
+        # Simulates a non-match (far from known vectors)
+        return Array(256).fill(0.9)
+
+
+def simulate_access_attempt(vector_type="match"):
+    """Simulates a successful Liveness check followed by a verification request."""
+    print(f"--- Simulating {vector_type} attempt ---")
+    
+    face_vector = get_mock_face_vector(vector_type)
+    
+    url = f"{BACKEND_URL}/verify-and-attend"
+    data = {
+        "face_vector": face_vector,
+        "timestamp": datetime.now().isoformat()
+    }
+    
+    # Secure transmission using the Device Key
+    response = requests.post(
+        url, 
+        headers={"X-Device-Key": DEVICE_API_KEY}, 
+        json=data
+    )
+    
+    if response.status_code == 200:
+        print(f"SUCCESS: {response.json().get('name')} access granted.")
+    else:
+        print(f"FAILURE: Status {response.status_code}. Message: {response.json().get('message')}")
+
+# Example Usage:
+# Run the Node.js server first, then run this script.
+# You can comment out the infinite loop in the Python Edge code to run these tests.
+simulate_access_attempt("match")
+simulate_access_attempt("non-match")
