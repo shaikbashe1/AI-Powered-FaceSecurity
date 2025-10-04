@@ -1,0 +1,78 @@
+// 3. Updated Frontend Dashboard Code (React with WebSockets)
+import React, { useEffect, useState } from 'react';
+import io from 'socket.io-client';
+
+// Establish WebSocket connection (ensure socket.io-client is installed)
+const socket = io('http://localhost:3000'); 
+
+function SecurityDashboard() {
+  const [attendanceRecords, setAttendanceRecords] = useState([]);
+  const [securityAlerts, setSecurityAlerts] = useState([]);
+  const [status, setStatus] = useState('Connecting...');
+
+  useEffect(() => {
+    // 1. Initial Data Fetch (HTTP)
+    fetch('http://localhost:3000/attendance-log')
+      .then(res => res.json())
+      .then(data => setAttendanceRecords(data))
+      .catch(err => console.error("Error fetching initial logs:", err));
+    
+    // 2. Real-Time Data (WebSocket)
+    socket.on('connect', () => setStatus('Connected to Core Server'));
+    socket.on('disconnect', () => setStatus('Disconnected!'));
+
+    // Listen for regular events (attendance)
+    socket.on('new_event', (record) => {
+      console.log('New Event Received:', record.name);
+      setAttendanceRecords(prev => [record, ...prev].slice(0, 50)); // Keep last 50
+    });
+
+    // Listen for security alerts
+    socket.on('security_alert', (alert) => {
+      console.warn('SECURITY ALERT:', alert.message);
+      setSecurityAlerts(prev => [alert, ...prev].slice(0, 10)); // Keep last 10 alerts
+    });
+
+    // Cleanup on unmount
+    return () => {
+      socket.off('new_event');
+      socket.off('security_alert');
+      socket.disconnect();
+    };
+  }, []); // Empty dependency array ensures run once
+
+  return (
+    <div style={{ padding: '20px', fontFamily: 'Arial' }}>
+      <h1>AI-Powered FaceSecurity Dashboard</h1>
+      <p>Server Status: <span style={{ color: status.includes('Connected') ? 'green' : 'red' }}>{status}</span></p>
+
+      {/* Security Alerts Section */}
+      <div style={{ border: '2px solid red', padding: '10px', marginBottom: '20px', backgroundColor: '#fee' }}>
+        <h2>CRITICAL ALERTS ({securityAlerts.length})</h2>
+        {securityAlerts.map((alert, index) => (
+          <p key={index} style={{ color: 'red', fontWeight: 'bold' }}>
+            {new Date(alert.record.timestamp).toLocaleTimeString()} - {alert.message}
+          </p>
+        ))}
+      </div>
+
+      {/* Attendance Log Section */}
+      <div style={{ maxHeight: '400px', overflowY: 'scroll' }}>
+        <h2>Recent Access / Attendance Log</h2>
+        <ul style={{ listStyleType: 'none', padding: 0 }}>
+          {attendanceRecords.map((rec, index) => (
+            <li key={index} style={{ 
+                padding: '5px 0', 
+                borderBottom: '1px dotted #ccc',
+                color: rec.matchFound ? 'green' : 'red' 
+            }}>
+              <strong>{rec.name}</strong> - {new Date(rec.timestamp).toLocaleString()} (Device: {rec.device})
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+export default SecurityDashboard;
